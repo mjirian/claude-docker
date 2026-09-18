@@ -1,0 +1,6 @@
+# editor / vim cruft
+*~
+*.swp
+*.swo
+.*.un~
+*.un~
