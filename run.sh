@@ -11,10 +11,10 @@
 #     volume-backed .claude dir. Without it, the OAuth token would persist
 #     but the account link + onboarding flag (normally ~/.claude.json, which
 #     sits ABOVE this mount) would be lost each run, forcing a re-login.
-#   - A few things ARE brought in read-only, deliberately (see the optional
-#     mounts section below): your global CLAUDE.md and your memory/ notes.
-#     Neither carries credentials — everything else in ~/.claude (auth
-#     tokens, MCP server configs with API keys, hooks) stays out.
+#   - Two things ARE brought in read-only, deliberately: your global
+#     CLAUDE.md and your memory/ notes. Neither carries credentials —
+#     everything else in ~/.claude (auth tokens, MCP server configs with
+#     API keys, hooks) stays out.
 #
 # Auth: this uses your Claude subscription (Pro/Max), not an API key.
 # First run, log in inside the container with `/login` (Claude Code will
@@ -47,30 +47,14 @@ docker build \
 
 echo "-> sandboxed project dir: $PROJECT_DIR"
 
-# ── Optional read-only mounts ────────────────────────────────────────────
-# Extra host paths to expose inside the sandbox. Each is guarded below, so a
-# path that doesn't exist is skipped with a note rather than failing the run.
-# To map your own, add a HOST_* var here and a matching block to EXTRA_MOUNTS,
-# following the pattern:
-#
-#     -v "<host path>:<container path>:ro"
-#
-# Container paths live under /home/claude (the in-container user is "claude",
-# regardless of your host username). Keep :ro unless the container genuinely
-# needs to write — these are meant to bring context IN, not carry state out.
-#
-# Each default below can be overridden with an env var, so you can point them
-# at your machine without editing this file, e.g.:
-#
-#     CLAUDE_SANDBOX_MEMORY_DIR=~/.claude/projects/-home-you-code-app/memory ./run.sh
-#
-# NOTE: the memory dir is the one path you MUST set for your machine. Claude
-# Code slugs each project dir by replacing "/" with "-", so the folder is
-# named after wherever *your* notes live. Set CLAUDE_SANDBOX_MEMORY_DIR (or
-# edit the placeholder below) to match — otherwise it is simply skipped.
-HOST_CLAUDE_MD="${CLAUDE_SANDBOX_CLAUDE_MD:-${HOME}/.claude/CLAUDE.md}"
-HOST_MEMORY_DIR="${CLAUDE_SANDBOX_MEMORY_DIR:-${HOME}/.claude/projects/-home-USER-code-PROJECT/memory}"
-HOST_SCREENSHOTS_DIR="${CLAUDE_SANDBOX_SCREENSHOTS_DIR:-${HOME}/Pictures/Screenshots}"
+# Read-only extras: global CLAUDE.md and this host's memory notes. The
+# memory dir is keyed to *this* project (Experimental) since that's where
+# it happens to live, but its content (role, feedback, general context)
+# isn't specific to it. Mounted at the path Claude Code expects for a
+# /workspace cwd (project dirs are slugged by replacing "/" with "-").
+HOST_CLAUDE_MD="${HOME}/.claude/CLAUDE.md"
+HOST_MEMORY_DIR="${HOME}/.claude/projects/-home-marc-Documents-Experimental/memory"
+HOST_SCREENSHOTS_DIR="${HOME}/Pictures/Screenshots"
 
 EXTRA_MOUNTS=()
 if [[ -f "$HOST_CLAUDE_MD" ]]; then
@@ -79,7 +63,7 @@ else
     echo "note: ${HOST_CLAUDE_MD} not found, skipping" >&2
 fi
 if [[ -d "$HOST_MEMORY_DIR" ]]; then
-    EXTRA_MOUNTS+=(-v "${HOST_MEMORY_DIR}:/home/claude/.claude/projects/-workspace/memory:ro")
+    EXTRA_MOUNTS+=(-v "${HOST_MEMORY_DIR}:/home/claude/.claude/projects/-workspace/memory")
 else
     echo "note: ${HOST_MEMORY_DIR} not found, skipping" >&2
 fi

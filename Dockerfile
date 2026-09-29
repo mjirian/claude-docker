@@ -6,6 +6,11 @@ FROM node:20-trixie-slim
 
 # Minimal toolset: git for repo ops, ripgrep for fast search (Claude Code
 # shells out to it), ca-certificates for TLS to the Anthropic API.
+# jq for JSON wrangling, python3 + venv for scripting (no bare pip on Debian —
+# use a venv), build-essential so npm can compile native addons.
+# openssh-client for git-over-SSH remotes, unzip/zip for archives, vim as an
+# in-container editor. gh (GitHub CLI) is installed separately below since it
+# isn't in the Debian repos.
 RUN apt-get update && apt-get install -y --no-install-recommends \
         git \
         ripgrep \
@@ -13,6 +18,23 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         curl \
         less \
         procps \
+        jq \
+        python3 \
+        python3-venv \
+        build-essential \
+        openssh-client \
+        unzip \
+        zip \
+        vim \
+    && rm -rf /var/lib/apt/lists/*
+
+# GitHub CLI isn't packaged in Debian — pull it from GitHub's own apt repo.
+RUN curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg \
+        -o /usr/share/keyrings/githubcli-archive-keyring.gpg \
+    && chmod go+r /usr/share/keyrings/githubcli-archive-keyring.gpg \
+    && echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/githubcli-archive-keyring.gpg] https://cli.github.com/packages stable main" \
+        > /etc/apt/sources.list.d/github-cli.list \
+    && apt-get update && apt-get install -y --no-install-recommends gh \
     && rm -rf /var/lib/apt/lists/*
 
 RUN npm install -g @anthropic-ai/claude-code
