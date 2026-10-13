@@ -39,29 +39,26 @@ RUN curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg \
 
 RUN npm install -g @anthropic-ai/claude-code
 
-# Non-root user, uid/gid overridable at build time so files written into
-# the bind-mounted project dir come out owned by you, not root.
-# The base image already ships a "node" user/group at 1000:1000, so reuse
-# it when it matches (the common case) and only create a fresh one otherwise.
-ARG USER_UID=1000
-ARG USER_GID=1000
-RUN if getent group ${USER_GID} >/dev/null; then \
-        EXISTING_GROUP=$(getent group ${USER_GID} | cut -d: -f1); \
-    else \
-        groupadd -g ${USER_GID} claude; \
-        EXISTING_GROUP=claude; \
-    fi \
-    && if getent passwd ${USER_UID} >/dev/null; then \
-        usermod -l claude -d /home/claude -m -g ${EXISTING_GROUP} $(getent passwd ${USER_UID} | cut -d: -f1); \
-    else \
-        useradd -m -u ${USER_UID} -g ${EXISTING_GROUP} -s /bin/bash claude; \
-    fi
+# Non-root user. The base node:20 image ships a "node" user/group at 1000:1000;
+# rename it to "claude" and give it /home/claude. The container's *effective*
+# UID/GID is chosen at runtime by run.sh via `docker run --user`, so there is
+# no host-specific build-time juggling anymore (that logic used to live here and
+# was brittle — it branched on build args and failed on UID/GID edge cases).
+#
+# To let an arbitrary runtime UID still write its home + persisted state, the
+# home tree is owned by group 0 and made group-writable; run.sh runs the
+# container as `--user <uid>:0`. For the common 1000:1000 host this is a no-op
+# match anyway.
+RUN usermod -l claude -d /home/claude -m node \
+    && groupmod -n claude node \
+    && mkdir -p /home/claude/.claude \
+    && chown -R 1000:0 /home/claude \
+    && chmod -R g+rwX /home/claude
 
-# Pre-create the dir the claude-sandbox-state volume mounts over, owned by
-# the right user — otherwise Docker creates it as root on first run and the
-# CLI can never persist the login session (looks like "login successful"
-# followed by an immediate "not logged in" loop).
-RUN mkdir -p /home/claude/.claude && chown ${USER_UID}:${USER_GID} /home/claude/.claude
+# Unknown runtime UIDs have no passwd entry, so $HOME would default to "/".
+# Pin it to the writable home so the CLI's state (and CLAUDE_CONFIG_DIR below)
+# resolves correctly regardless of which --user run.sh picks.
+ENV HOME=/home/claude
 
 USER claude
 WORKDIR /workspace

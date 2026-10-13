@@ -31,6 +31,22 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 IMAGE_NAME="claude-sandbox"
 
+# Opt-in cache-busting rebuild. Normally the build reuses Docker's layer cache,
+# so launches are near-instant — but that also means the cached `npm install`
+# layer keeps serving whatever Claude version was first baked in. Pass
+# --rebuild to force a clean build (docker build --no-cache), which re-fetches
+# the latest @anthropic-ai/claude-code. Slower, since it also re-runs the apt
+# layers, so use it only when you actually want to upgrade.
+BUILD_FLAGS=()
+REMAINING=()
+for arg in "$@"; do
+    case "$arg" in
+        --rebuild) BUILD_FLAGS+=(--no-cache) ;;
+        *)         REMAINING+=("$arg") ;;
+    esac
+done
+set -- ${REMAINING[@]+"${REMAINING[@]}"}
+
 PROJECT_DIR="${1:-$(pwd)}"
 if [[ ! -d "$PROJECT_DIR" ]]; then
     echo "error: project dir not found: $PROJECT_DIR" >&2
@@ -39,9 +55,10 @@ fi
 PROJECT_DIR="$(cd "$PROJECT_DIR" && pwd)"
 shift || true
 
-docker build \
-    --build-arg USER_UID="$(id -u)" \
-    --build-arg USER_GID="$(id -g)" \
+# No user-remapping build args: the image bakes a generic "claude" user and the
+# effective UID/GID is chosen at runtime via --user below. So the image is
+# host-agnostic and the build never branches on your uid/gid.
+docker build ${BUILD_FLAGS[@]+"${BUILD_FLAGS[@]}"} \
     -t "$IMAGE_NAME" \
     "$SCRIPT_DIR" >/dev/null
 
@@ -74,8 +91,13 @@ else
 fi
 
 
+# Run as your host UID with group 0 (root group). The UID makes files written
+# into the /workspace bind mount come out owned by you; group 0 is what the home
+# + state dirs are group-writable for (see Dockerfile), so the persisted login
+# and config stay writable no matter which UID this is.
 docker run --rm -it \
     --name "claude-sandbox-$$" \
+    --user "$(id -u):0" \
     --network bridge \
     --cap-drop ALL \
     --security-opt no-new-privileges \
