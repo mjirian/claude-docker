@@ -2,7 +2,10 @@
 # Runs claude as a non-root user with only the project dir mounted in —
 # no host dotfiles, SSH keys, AWS creds, or other secrets are visible.
 
-FROM node:20-trixie-slim
+# Claude Code requires Node >=22 (as of claude-code 2.1.x). node:20 silently
+# caps you to older releases — keep this at 22+ or `npm install -g
+# @anthropic-ai/claude-code` can never fetch the newest version.
+FROM node:22-trixie-slim
 
 # Minimal toolset: git for repo ops, ripgrep for fast search (Claude Code
 # shells out to it), ca-certificates for TLS to the Anthropic API.
@@ -69,8 +72,9 @@ WORKDIR /workspace
 # disable the in-container auto-update attempt so it doesn't nag/fail.
 ENV DISABLE_AUTOUPDATER=1
 
-# Keep ALL of Claude Code's state under the volume-backed dir. By default the
-# OAuth token lands in .claude/.credentials.json (on the volume) but the
+# Keep ALL of Claude Code's state under the mounted ~/.claude dir (backed by
+# ~/.claude-sandbox on the host, see run.sh). By default the
+# OAuth token lands in .claude/.credentials.json (on the mount) but the
 # account link + onboarding flag live in ~/.claude.json (in $HOME, above the
 # mount) — so with --rm the container looks logged-out every run despite a
 # valid cached token. Pointing CLAUDE_CONFIG_DIR into the persisted .claude

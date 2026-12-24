@@ -12,8 +12,8 @@ in a container that:
 
 - mounts **only** the target project dir (at `/workspace`)
 - runs as a non-root user with `--cap-drop ALL` and `no-new-privileges`
-- keeps its login/session in a dedicated Docker volume, isolated from your
-  host `~/.claude`
+- keeps its login/session/history in a dedicated host dir, `~/.claude-sandbox`,
+  isolated from your host `~/.claude`
 - brings in a short, credential-free allowlist of extras read-only (your
   global `CLAUDE.md`, memory notes, screenshots) — see below
 
@@ -32,8 +32,10 @@ in a container that:
 With no argument it sandboxes the current directory.
 
 **First run:** inside the container, run `/login`. Claude Code prints a URL —
-open it in any browser, paste the code back. The session is cached in the
-`claude-sandbox-state` Docker volume, so you only do this once.
+open it in any browser, paste the code back. The session is cached in
+`~/.claude-sandbox` on the host, so you only do this once. Because it's a plain
+host directory (not a Docker volume), `docker volume rm/prune` can't wipe your
+login or session history, and you can back it up like any other dir.
 
 Any extra arguments are passed straight through to `claude`:
 

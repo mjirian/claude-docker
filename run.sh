@@ -4,13 +4,16 @@
 # What's isolated:
 #   - Only $PROJECT_DIR is mounted in, at /workspace. Your home directory,
 #     ~/.ssh, ~/.aws, ~/.config, etc. are never visible to the container.
-#   - Claude Code's own state (OAuth session, history) lives in a named
-#     Docker volume, separate from your host ~/.claude — so a host login
-#     never leaks in, and container login never leaks out. NOTE: this only
-#     fully persists because the Dockerfile sets CLAUDE_CONFIG_DIR to the
-#     volume-backed .claude dir. Without it, the OAuth token would persist
-#     but the account link + onboarding flag (normally ~/.claude.json, which
-#     sits ABOVE this mount) would be lost each run, forcing a re-login.
+#   - Claude Code's own state (OAuth session, history) lives in a host
+#     directory, ~/.claude-sandbox, separate from your host ~/.claude — so a
+#     host login never leaks in, and container login never leaks out. It's a
+#     plain host dir rather than a named Docker volume so it survives
+#     `docker volume rm/prune` and can be backed up like any other file.
+#     NOTE: this only fully persists because the Dockerfile sets
+#     CLAUDE_CONFIG_DIR to the mounted .claude dir. Without it, the OAuth
+#     token would persist but the account link + onboarding flag (normally
+#     ~/.claude.json, which sits ABOVE this mount) would be lost each run,
+#     forcing a re-login.
 #   - Two things ARE brought in read-only, deliberately: your global
 #     CLAUDE.md and your memory/ notes. Neither carries credentials —
 #     everything else in ~/.claude (auth tokens, MCP server configs with
@@ -19,8 +22,8 @@
 # Auth: this uses your Claude subscription (Pro/Max), not an API key.
 # First run, log in inside the container with `/login` (Claude Code will
 # print a URL — open it in any browser, on any device, and paste back the
-# code). Both the token and the account record are then cached in the
-# claude-sandbox-state volume (see CLAUDE_CONFIG_DIR note above), so you
+# code). Both the token and the account record are then cached in
+# ~/.claude-sandbox (see CLAUDE_CONFIG_DIR note above), so you
 # won't need to log in again on subsequent runs.
 #
 # Usage:
@@ -90,6 +93,13 @@ else
     echo "note: ${HOST_SCREENSHOTS_DIR} not found, skipping" >&2
 fi
 
+# Persisted Claude state (login, history, transcripts). Pre-create it — and the
+# parents of the nested memory mount — as you, before docker run. Otherwise
+# Docker creates any missing mount-point dirs as root, and Claude (running as
+# your UID) gets EACCES writing session transcripts next to memory/.
+STATE_DIR="${HOME}/.claude-sandbox"
+mkdir -p "${STATE_DIR}/projects/-workspace/memory"
+touch "${STATE_DIR}/CLAUDE.md"
 
 # Run as your host UID with group 0 (root group). The UID makes files written
 # into the /workspace bind mount come out owned by you; group 0 is what the home
@@ -103,6 +113,6 @@ docker run --rm -it \
     --security-opt no-new-privileges \
     --pids-limit 512 \
     -v "${PROJECT_DIR}:/workspace" \
-    -v "claude-sandbox-state:/home/claude/.claude" \
+    -v "${STATE_DIR}:/home/claude/.claude" \
     "${EXTRA_MOUNTS[@]}" \
     "$IMAGE_NAME" "$@"
