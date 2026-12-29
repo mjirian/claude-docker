@@ -63,7 +63,18 @@ RUN usermod -l claude -d /home/claude -m node \
 # resolves correctly regardless of which --user run.sh picks.
 ENV HOME=/home/claude
 
+# Nix, for projects with a flake.nix. Single-user install, so no daemon is
+# needed; that requires /nix to be owned by the installing user. run.sh mounts
+# a named volume over /nix, which Docker fills from this image on first use.
+RUN install -d -o 1000 -g 0 /nix \
+    && install -d /etc/nix \
+    && echo "experimental-features = nix-command flakes" > /etc/nix/nix.conf
+
 USER claude
+RUN curl -fsSL https://nixos.org/nix/install | sh -s -- --no-daemon --no-channel-add \
+    && /home/claude/.nix-profile/bin/nix --version
+ENV PATH=/home/claude/.nix-profile/bin:$PATH
+
 WORKDIR /workspace
 
 # Global npm dir (/usr/local) is root-owned, so the CLI's self-updater

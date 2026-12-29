@@ -14,10 +14,16 @@
 #     token would persist but the account link + onboarding flag (normally
 #     ~/.claude.json, which sits ABOVE this mount) would be lost each run,
 #     forcing a re-login.
-#   - Two things ARE brought in read-only, deliberately: your global
-#     CLAUDE.md and your memory/ notes. Neither carries credentials —
-#     everything else in ~/.claude (auth tokens, MCP server configs with
-#     API keys, hooks) stays out.
+#   - Three things ARE brought in, deliberately: your global CLAUDE.md and
+#     screenshots (read-only), and your memory/ notes (writable, so memories
+#     saved in the sandbox persist on the host). Everything else in ~/.claude
+#     (auth tokens, MCP server configs with API keys, hooks) stays out.
+#   - One credential is passed in if present: a GitHub token from
+#     ~/.config/claude-sandbox/github-token, for HTTPS git and gh. SSH keys
+#     and the SSH agent stay on the host.
+#
+#   - Nix packages persist in a named Docker volume, claude-sandbox-nix. The
+#     host's own /nix is never mounted.
 #
 # Auth: this uses your Claude subscription (Pro/Max), not an API key.
 # First run, log in inside the container with `/login` (Claude Code will
@@ -67,7 +73,8 @@ docker build ${BUILD_FLAGS[@]+"${BUILD_FLAGS[@]}"} \
 
 echo "-> sandboxed project dir: $PROJECT_DIR"
 
-# Read-only extras: global CLAUDE.md and this host's memory notes. The
+# Extras: global CLAUDE.md and screenshots (read-only), and this host's memory
+# notes (writable). The
 # memory dir is keyed to *this* project (Experimental) since that's where
 # it happens to live, but its content (role, feedback, general context)
 # isn't specific to it. Mounted at the path Claude Code expects for a
@@ -93,6 +100,29 @@ else
     echo "note: ${HOST_SCREENSHOTS_DIR} not found, skipping" >&2
 fi
 
+# Optional GitHub access over HTTPS, using a fine-grained token kept in its own
+# file. SSH-style GitHub remotes are rewritten to HTTPS via environment config,
+# inside the container only, so the repo's own .git/config is left alone.
+# Claude can read this token, so keep it read-only and limited to a few repos.
+GITHUB_TOKEN_FILE="${HOME}/.config/claude-sandbox/github-token"
+GIT_ARGS=()
+if [[ -r "$GITHUB_TOKEN_FILE" ]]; then
+    GH_TOKEN="$(<"$GITHUB_TOKEN_FILE")"
+    export GH_TOKEN
+    GIT_ARGS+=(
+        -e GH_TOKEN  # name only: keeps the value out of the process list
+        -e GIT_CONFIG_COUNT=3
+        -e "GIT_CONFIG_KEY_0=credential.https://github.com.helper"
+        -e "GIT_CONFIG_VALUE_0=!gh auth git-credential"
+        -e "GIT_CONFIG_KEY_1=url.https://github.com/.insteadOf"
+        -e "GIT_CONFIG_VALUE_1=git@github.com:"
+        -e "GIT_CONFIG_KEY_2=url.https://github.com/.insteadOf"
+        -e "GIT_CONFIG_VALUE_2=ssh://git@github.com/"
+    )
+else
+    echo "note: ${GITHUB_TOKEN_FILE} not found, no GitHub access in sandbox" >&2
+fi
+
 # Persisted Claude state (login, history, transcripts). Pre-create it — and the
 # parents of the nested memory mount — as you, before docker run. Otherwise
 # Docker creates any missing mount-point dirs as root, and Claude (running as
@@ -114,5 +144,7 @@ docker run --rm -it \
     --pids-limit 512 \
     -v "${PROJECT_DIR}:/workspace" \
     -v "${STATE_DIR}:/home/claude/.claude" \
+    -v claude-sandbox-nix:/nix \
     "${EXTRA_MOUNTS[@]}" \
+    "${GIT_ARGS[@]}" \
     "$IMAGE_NAME" "$@"
